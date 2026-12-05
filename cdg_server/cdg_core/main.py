@@ -1,6 +1,7 @@
 import os
 import sys
 import numpy as np
+from scipy import stats
 from rich.console import Console
 from rich.table import Table
 
@@ -226,24 +227,40 @@ def geolocate_from_data(output_dir, cdgeb_utils_1party, cdgeb_utils_3party, geol
     console.print(table)
 
     if testing_mode:
-        final_mean_error = np.mean([err[1] for err in errors])
-        final_max_error = np.max([err[1] for err in errors])
-        final_rmse_error = np.sqrt(np.mean(np.square([err[1] for err in errors])))
+        final_errors_np = np.array([err[1] for err in errors])
+        final_mean_error = np.mean(final_errors_np)
+        final_median_error = np.median(final_errors_np)
+
+        sem = stats.sem(final_errors_np)
+        confidence = 0.95
+        ci_range = stats.t.interval(confidence, len(final_errors_np) - 1, loc=final_mean_error, scale=sem)
+        margin_of_error = ci_range[1] - final_mean_error
+
+        res = stats.bootstrap((final_errors_np,), np.mean, confidence_level=confidence, method='percentile')
+
+        final_max_error = np.max(final_errors_np)
+        final_rmse_error = np.sqrt(np.mean(np.square(final_errors_np)))
         total_successes = len([err[1] for err in errors if err[1] == 0])
         total_attempts = len(errors)
         print("Final-Geolocation Mean Error:\t", round(final_mean_error, 2), "\t[km]")
+        print("Final-Geolocation Median Error:\t", round(final_median_error, 2), "\t[km]")
+        print("Final-Geolocation 95% CI Error:\t", round(margin_of_error, 2), "\t[km]")
+        print("Final-Geolocation 95% Bootstrap CI Error:\t", round(res.confidence_interval.low, 2), round(res.confidence_interval.high, 2), "\t[km]")
         print("Final-Geolocation Max Error:\t", round(final_max_error, 2), "\t[km]")
         print("Final-Geolocation RMSE Error:\t", round(final_rmse_error, 2), "\t[km]")
         print(f"Success rate:\t\t\t{total_successes}/{total_attempts} ({100 * total_successes / total_attempts:.2f}%)")
         print()
 
         multilateration_mean_error = np.mean([err[0] for err in errors])
+        multilateration_median_error = np.median([err[0] for err in errors])
         multilateration_max_error = np.max([err[0] for err in errors])
         multilateration_rmse_error = np.sqrt(np.mean(np.square([err[0] for err in errors])))
         print("Multilateration Mean Error:\t", round(multilateration_mean_error, 2), "\t[km]")
+        print("Multilateration Median Error:\t", round(multilateration_median_error, 2), "\t[km]")
         print("Multilateration Max Error:\t", round(multilateration_max_error, 2), "\t[km]")
         print("Multilateration RMSE Error:\t", round(multilateration_rmse_error, 2), "\t[km]")
         print()
+        print("Error vector:", [round(err, 2) for err in final_errors_np])
 
     # Save the map
     map_all_targets.save_map(output_dir)
